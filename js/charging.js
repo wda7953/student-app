@@ -1,5 +1,6 @@
 // 收費頁：第二層鎖。要輸入收費密碼 → 後端 getCharging 驗證 CHARGING_PASSWORD 才回資料。
-// 收入認列同 email-summary/app_income.py：金額用 total_amount；柔力100%(單次/套餐分列)；武士收款×60%(不排除任何人)。
+// 收入認列同 email-summary/app_income.py：柔力100%(單次/套餐分列)；武士收款＝收到現金(全額)、
+// 武士抽成＝執行認列(當期上課堂數×單價×60%，後端 wushiExec)，不是「收到現金×60%」(olan 2026-12-02)。
 // ⚠️ 收費資料不寫任何本機儲存（避免收入外洩）；收費密碼也完全不存，一離開收費頁就沒了→每次進頁都要重輸（olan 要求）。
 
 let ch = null;          // charging 資料（只放記憶體，離開頁即消失）
@@ -101,11 +102,17 @@ function render() {
       else rPackage += Number(p.amount || 0);
     } else if (p.venue === '武士') {
       if (skip.indexOf(p.name) >= 0) return;
-      wGross += Number(p.amount || 0);
+      wGross += Number(p.amount || 0);        // 收款＝當期收到的現金（全額）
     }
   });
   const rTotal = rSingle + rPackage;
-  const wIncome = Math.round(wGross * rate);
+  // 武士抽成改「執行認列」＝當期實際上課堂數×單價×60%（口徑同收入月報），非「收到現金×60%」。
+  // 後端 wushiExec 已算好每堂 {date, unit}（套排除/免費/業績回報單價）；舊後端沒給→退回現金×60%。
+  const wExecRows = (ch.wushiExec || []).filter(e => inRange(e.date));
+  const wExecGross = ch.wushiExec
+    ? wExecRows.reduce((s, e) => s + Number(e.unit || 0), 0)
+    : wGross;                                  // 相容舊後端
+  const wIncome = Math.round(wExecGross * rate);
 
   document.getElementById('sum-label').textContent = curRange;
   document.getElementById('sum-total').textContent = money(rTotal + wIncome);
