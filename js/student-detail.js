@@ -281,7 +281,7 @@ function renderAll(b) {
     const p = c.payment_id ? payments.find(p => p.id === c.payment_id) : null;
     // 未連結＝沒對應到預收付款包，一律「待收款」；extra_charge 是額外加收、與此無關。
     const sessionInfo = !c.payment_id
-      ? `<span class="unlink-tag due" onclick="openLinkModal('${c.id}')">未連結 · 待收款 · 連結▸</span>`
+      ? `<span class="unlink-tag due" onclick="openLinkModal('${c.id}', '${c.venue || ''}')">未連結 · 待收款 · 連結▸</span>`
       : p
         ? `<span class="header-session">第${c._session_number}堂／${p.period_sessions}堂</span>`
         : `<span class="header-session">已連結（共用）</span>`;
@@ -564,9 +564,11 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) load(); });
 
 // ── 連結付款 modal ────────────────────────────────────
 let linkingClassId = null;
+let linkingClassVenue = '';   // 該堂課的場地，連結視窗只列同場地的付款包（避免柔力課誤連武士包）
 
-function openLinkModal(classId) {
+function openLinkModal(classId, classVenue) {
   linkingClassId = classId;
+  linkingClassVenue = classVenue || '';
   const modal = document.getElementById('link-modal');
   modal.classList.remove('hidden');
   const partnerId = (allStudents.find(s => s.id === studentId) || {}).partner_id || '';
@@ -601,11 +603,18 @@ async function loadLinkPayments() {
   const usedMap = {};
   classLists.flat().forEach(c => { if (c.payment_id) usedMap[c.payment_id] = (usedMap[c.payment_id] || 0) + 1; });
 
+  // 只列「同場地」的付款包：柔力課只能連柔力包、武士課只能連武士包。
+  // 漏掉這層過濾會把該學員所有未用完的包都列出（武士空窗時柔力課會誤連到武士套餐）。
   const active = payments
-    .filter(p => (usedMap[p.id] || 0) < Number(p.period_sessions))
+    .filter(p => (!linkingClassVenue || p.venue === linkingClassVenue) &&
+                 (usedMap[p.id] || 0) < Number(p.period_sessions))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
-  if (!active.length) { list.innerHTML = '<div class="empty">無未完成的付款週期</div>'; return; }
+  if (!active.length) {
+    const vtxt = linkingClassVenue ? linkingClassVenue + ' ' : '';
+    list.innerHTML = `<div class="empty">無${vtxt}未完成的付款週期</div>`;
+    return;
+  }
 
   list.innerHTML = active.map((p, i) => {
     const remaining = Number(p.period_sessions) - (usedMap[p.id] || 0);
@@ -622,6 +631,7 @@ async function loadLinkPayments() {
 function closeLinkModal() {
   document.getElementById('link-modal').classList.add('hidden');
   linkingClassId = null;
+  linkingClassVenue = '';
 }
 
 async function confirmLink() {
