@@ -59,8 +59,21 @@ function escHtml(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
 }
 
-function getSingleRate() {
-  try { return localStorage.getItem('single_rate_' + studentId) || ''; } catch (_) { return ''; }
+// 單次費率（分場地）：key = single_rate_<id>_<venue>。舊版未分場地的 single_rate_<id>
+// 載入時遷移到該生「預設地點」的分場地鍵、遷移後刪舊鍵（避免武士空窗時誤套柔力費率）。
+function scopedRateKey(id, venue) { return 'single_rate_' + id + '_' + venue; }
+function migrateSingleRate(id, primaryVenue) {
+  try {
+    const old = localStorage.getItem('single_rate_' + id);
+    if (old === null) return;
+    if (primaryVenue && localStorage.getItem(scopedRateKey(id, primaryVenue)) === null) {
+      localStorage.setItem(scopedRateKey(id, primaryVenue), old);
+    }
+    localStorage.removeItem('single_rate_' + id);
+  } catch (_) {}
+}
+function getSingleRateScoped(id, venue) {
+  try { return localStorage.getItem(scopedRateKey(id, venue)) || ''; } catch (_) { return ''; }
 }
 
 // 課程項目的 CSS 類別（依類型加顏色）
@@ -73,7 +86,7 @@ function classTypeClass(type) {
 
 function goAddClass() {
   const v = currentStudent?.venue || '';
-  location.href = `add-class.html?id=${studentId}${v ? '&venue=' + encodeURIComponent(v) : ''}&v=51`;
+  location.href = `add-class.html?id=${studentId}${v ? '&venue=' + encodeURIComponent(v) : ''}&v=53`;
 }
 function goAddPayment() {
   const v = currentStudent?.venue || '';
@@ -187,7 +200,12 @@ function renderInfoEdit(s) {
     </div>
     <div class="card-row">
       <span class="card-label" style="flex-shrink:0">單次費率</span>
-      <input id="edit-single-rate" value="${getSingleRate()}" class="edit-input" placeholder="無（填金額啟用）" style="text-align:right">
+      <div style="display:flex;gap:8px;flex:1;justify-content:flex-end;align-items:center">
+        <span style="font-size:13px;color:#B85060;font-weight:600">武</span>
+        <input id="edit-rate-wushi" value="${getSingleRateScoped(studentId,'武士')}" class="edit-input" placeholder="無" style="text-align:right;width:68px" inputmode="numeric">
+        <span style="font-size:13px;color:#C4A07C;font-weight:600">柔</span>
+        <input id="edit-rate-rouli" value="${getSingleRateScoped(studentId,'柔力')}" class="edit-input" placeholder="無" style="text-align:right;width:68px" inputmode="numeric">
+      </div>
     </div>
     <div class="card-row">
       <span class="card-label" style="flex-shrink:0">共課夥伴</span>
@@ -218,13 +236,13 @@ function cancelEdit() {
 async function saveInfo() {
   const saveBtn = document.querySelector('[onclick="saveInfo()"]');
   if (saveBtn) saveBtn.textContent = '儲存中…';
-  const singleRateVal = document.getElementById('edit-single-rate')?.value.trim();
+  const rateWushi = document.getElementById('edit-rate-wushi')?.value.trim();
+  const rateRouli = document.getElementById('edit-rate-rouli')?.value.trim();
   try {
-    if (singleRateVal) {
-      localStorage.setItem('single_rate_' + studentId, singleRateVal);
-    } else {
-      localStorage.removeItem('single_rate_' + studentId);
-    }
+    [['武士', rateWushi], ['柔力', rateRouli]].forEach(([v, val]) => {
+      if (val) localStorage.setItem(scopedRateKey(studentId, v), val);
+      else localStorage.removeItem(scopedRateKey(studentId, v));
+    });
   } catch (_) {}
   const partnerVal = document.getElementById('edit-partner')?.value;
   if (partnerVal !== undefined) {
@@ -264,6 +282,7 @@ function renderAll(b) {
   const s = students.find(s => s.id === studentId);
   if (!s) { document.body.innerHTML = '<div class="empty">找不到學員</div>'; return; }
   currentStudent = s;
+  migrateSingleRate(studentId, s.venue);   // 舊版單次費率遷移到分場地鍵（idempotent）
 
   document.getElementById('student-name').textContent = s.name;
   document.getElementById('info-card').innerHTML = renderInfoView(s);
@@ -657,7 +676,7 @@ async function deleteClassItem(classId) {
 }
 
 function editClassItem(classId) {
-  location.href = `add-class.html?edit=${classId}&id=${studentId}&v=51`;
+  location.href = `add-class.html?edit=${classId}&id=${studentId}&v=53`;
 }
 
 function editPaymentItem(paymentId) {

@@ -368,7 +368,11 @@
       studentsCache = students;
       // 標題顯示目前學員姓名
       const me = students.find(s => s.id === studentId);
-      if (me) document.getElementById('hd-student-name').textContent = me.name;
+      if (me) {
+        document.getElementById('hd-student-name').textContent = me.name;
+        migrateSingleRate(studentId, me.venue);   // 舊版單次費率遷移到分場地鍵
+        if (!editId) checkActivePayment();         // 遷移後重刷付款/單次提示（init 那次在遷移前跑）
+      }
       const sel = document.getElementById('partner');
       students
         .filter(s => s.id !== studentId && s.status === 'active')
@@ -391,6 +395,23 @@
     // 附近（在 init 呼叫之後才宣告），init 那發會踩到 TDZ（Cannot access '_apCache'
     // before initialization），被 checkActivePayment 的 try/catch 吞掉→付款提示整塊空白。
     const _apCache = {};
+
+    // 單次費率（分場地）：key = single_rate_<id>_<venue>。舊版未分場地的 single_rate_<id>
+    // 由 migrateSingleRate 遷移到該生「預設地點」鍵、遷移後刪舊（避免武士空窗誤套柔力費率）。
+    function scopedRateKey(id, venue) { return 'single_rate_' + id + '_' + venue; }
+    function migrateSingleRate(id, primaryVenue) {
+      try {
+        const old = localStorage.getItem('single_rate_' + id);
+        if (old === null) return;
+        if (primaryVenue && localStorage.getItem(scopedRateKey(id, primaryVenue)) === null) {
+          localStorage.setItem(scopedRateKey(id, primaryVenue), old);
+        }
+        localStorage.removeItem('single_rate_' + id);
+      } catch (_) {}
+    }
+    function getSingleRateScoped(id, venue) {
+      try { return localStorage.getItem(scopedRateKey(id, venue)) || ''; } catch (_) { return ''; }
+    }
 
     // ── 初始化 ────────────────────────────────────────
     // 只有「新增」才預填今天；編輯模式一開先留空，等 initEditMode 撈到真實資料再填，
@@ -678,7 +699,7 @@
           const prefix = usingPartner ? '⇄ 使用夥伴付款　' : '';
           notice.innerHTML = `<div class="notice">${prefix}目前周期：${p.package_name || '未命名'} · 已上 ${active.used} 堂，本堂為第 <strong>${active.session_number}</strong> 堂／共 ${p.period_sessions} 堂</div>`;
         } else {
-          const rate = localStorage.getItem('single_rate_' + studentId);
+          const rate = getSingleRateScoped(studentId, venue);
           if (rate) {
             notice.innerHTML = `<div class="notice" style="display:flex;align-items:center;gap:10px;background:#fff2f2;border-left:3px solid #ff3b30">
               <label style="display:flex;align-items:center;gap:6px;cursor:pointer">
@@ -776,7 +797,7 @@
         // 若無付款包且勾選單次收費，先建付款再連結
         if (!paymentId) {
           const cb = document.getElementById('single-charge-cb');
-          const rate = localStorage.getItem('single_rate_' + studentId);
+          const rate = getSingleRateScoped(studentId, venue);
           // cb 可能還沒被 checkActivePayment 畫出來（後端冷啟動 3-8 秒，使用者搶先按儲存）。
           // 原本抓不到 cb 就整段跳過 → 明明有單次費率卻沒建收款、課存成未連結（仁哥 09-12 事件）。
           // 改成：勾選框未出現時視同「預設打勾」，只有它確實存在且被手動取消勾選才不建。
